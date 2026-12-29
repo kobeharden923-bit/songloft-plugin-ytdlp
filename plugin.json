@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/songloft-org/plugin-toolchain/main/schemas/plugin.schema.json",
   "name": "yt-dlp",
-  "version": "2026.12.29.1",
+  "version": "2026.12.29.2",
   "description": "通过 yt-dlp 从 YouTube、Bilibili 等平台导入歌单，支持按需播放和下载到本地",
   "author": "hanxi",
   "homepage": "",
@@ -20,8 +20,8 @@
     "inter-plugin"
   ],
   "updateUrl": "",
-  "download_url": "https://github.com/kobeharden923-bit/songloft-plugin-ytdlp/releases/download/v2026.12.29.1/ytdlp.jsplugin.zip",
-  "entryHash": "596053a377fb7e5c23f9b66f6c8378d89ae14216e3544cf3ad051bf3467e62ff",
-  "zipHash": "c03271b079acafd4f26183cdb65a0726fde2eb2d3eb91e2c92aaa7b888a64c45",
-  "releaseSource": "ced81062b43e5da775ee12da0a8c0d81461a723d"
+  "download_url": "https://github.com/kobeharden923-bit/songloft-plugin-ytdlp/releases/download/v2026.12.29.2/ytdlp.jsplugin.zip",
+  "entryHash": "ad50111c85678cd50fecb4cc54cd8aa9b2940f2b66c76b441568abfd79206b5b",
+  "zipHash": "f3a385ba734e95bad093977549ad7a3bd5e0905af2f711c3d18ec5f9b5ef56a3",
+  "releaseSource": "5fb37671278c5b1a2d523b8f2f089158fb49fad2"
 }
