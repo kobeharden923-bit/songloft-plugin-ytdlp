@@ -113,6 +113,13 @@ export async function toponeHandler(req: HTTPRequest) {
       const obj = JSON.parse(line);
       const title = String(obj.title || obj.track || '');
       const artist = String(obj.artist || obj.uploader || obj.creator || obj.channel || '');
+      const entryUrl = String(obj.webpage_url || obj.url || '');
+
+      // 搜索结果是 flat playlist，可能混入频道/歌单等非媒体条目；直接跳过，
+      // 否则后续完整解析会对频道页跑很久，最终撞宿主 30s 调用超时。
+      if (/youtube\.com\/(?:channel|playlist|user|results|c)\b|youtube\.com\/@/i.test(entryUrl)) {
+        continue;
+      }
 
       // Flat playlist entries (e.g. Bilibili bilisearch) may have empty title.
       // Keep them with minimal score; real metadata will be extracted in URL resolution phase.
