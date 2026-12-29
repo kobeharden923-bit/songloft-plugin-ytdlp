@@ -83,7 +83,7 @@ export async function musicUrlHandler(req: HTTPRequest) {
     const commonArgs = await buildCommonArgs();
 
     const args = [
-      '-f', settings.audio_quality || 'bestaudio',
+      '-f', `${settings.audio_quality || 'bestaudio'}/bestaudio/best`,
       '--dump-json',
       '--no-playlist',
       ...commonArgs,

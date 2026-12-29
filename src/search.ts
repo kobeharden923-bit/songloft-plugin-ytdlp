@@ -163,7 +163,7 @@ export async function toponeHandler(req: HTTPRequest) {
     if (remaining <= 0) return searchTimeout();
     try {
       const urlArgs = [
-        '-f', settings.audio_quality || 'bestaudio',
+        '-f', `${settings.audio_quality || 'bestaudio'}/bestaudio/best`,
         '--dump-json',
         '--no-playlist',
         ...commonArgs,
