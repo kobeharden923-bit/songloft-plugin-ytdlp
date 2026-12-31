@@ -135,6 +135,26 @@ async function downloadWithRetry(
   throw lastErr;
 }
 
+async function applyRelativePathOrganize(
+  songId: number,
+  filePath: string,
+  overrideTemplate: string,
+  playlistName: string,
+  meta: any,
+): Promise<string> {
+  const extMatch = /\.([A-Za-z0-9]+)$/.exec(String(filePath || ''));
+  const ext = extMatch ? `.${extMatch[1]}` : '';
+  const rendered = renderRelativePathTemplate(overrideTemplate, meta, playlistName);
+  const targetRel = `${stripAudioExtension(rendered)}${ext}`;
+  const organized = await songloft.songs.organize([{ id: songId, target_path: targetRel }]);
+  const orgResult = Array.isArray(organized) ? organized[0] : organized;
+  if (!orgResult || orgResult.status !== 'ok') {
+    throw new Error(`相对路径覆盖失败(${targetRel}): ${orgResult?.error || '未知错误'}`);
+  }
+  logInfo(`[download] song=${songId} 已整理到相对路径: ${targetRel}`);
+  return orgResult.file_path || filePath;
+}
+
 export interface StartBatchOptions {
   songTitles?: Map<number, string>;
   playlistName?: string;
@@ -208,8 +228,6 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
           }
           const { result, attempts } = outcome;
           if (overrideTemplate) {
-            const extMatch = /\.([A-Za-z0-9]+)$/.exec(String(result?.path || ''));
-            const ext = extMatch ? `.${extMatch[1]}` : '';
             let meta: any = { title: options?.songTitles?.get(songIds[i]) || '' };
             if (/\{(title|artist|album|year|genre)\}/.test(overrideTemplate) && typeof songloft.songs.getById === 'function') {
               try {
@@ -218,15 +236,7 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
                 logInfo(`[download] song=${songIds[i]} 读取元数据失败，使用标题展开相对路径: ${e instanceof Error ? e.message : String(e)}`);
               }
             }
-            const rendered = renderRelativePathTemplate(overrideTemplate, meta, playlistName);
-            const targetRel = `${stripAudioExtension(rendered)}${ext}`;
-            const organized = await songloft.songs.organize([{ id: songIds[i], target_path: targetRel }]);
-            const orgResult = Array.isArray(organized) ? organized[0] : organized;
-            if (!orgResult || orgResult.status !== 'ok') {
-              throw new Error(`相对路径覆盖失败(${targetRel}): ${orgResult?.error || '未知错误'}`);
-            }
-            if (orgResult.file_path) result.path = orgResult.file_path;
-            logInfo(`[download] song=${songIds[i]} 已整理到相对路径: ${targetRel}`);
+            result.path = await applyRelativePathOrganize(songIds[i], String(result?.path || ''), overrideTemplate, playlistName, meta);
           }
           task.results.push({ song_id: songIds[i], ...result });
           task.songs[i].status = 'ok';
@@ -235,6 +245,28 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
           logInfo(`[download] (${i + 1}/${songIds.length}) song=${songIds[i]} 成功${retryNote}`);
         } catch (e: any) {
           const msg = e?.message || String(e);
+          if (/only remote songs can be downloaded.*type=local/i.test(msg)) {
+            // 导入命中已有本地歌曲时宿主会拒绝重复下载：按已下载处理，并可选应用本次相对路径。
+            let meta: any = { title: options?.songTitles?.get(songIds[i]) || '' };
+            if (typeof songloft.songs.getById === 'function') {
+              try {
+                meta = (await songloft.songs.getById(songIds[i])) || meta;
+              } catch (metaErr) {
+                logInfo(`[download] song=${songIds[i]} 读取本地歌曲信息失败: ${metaErr instanceof Error ? metaErr.message : String(metaErr)}`);
+              }
+            }
+            let finalPath = String(meta?.file_path || meta?.path || '');
+            if (overrideTemplate) {
+              finalPath = await applyRelativePathOrganize(songIds[i], finalPath, overrideTemplate, playlistName, meta);
+            }
+            task.results.push({ song_id: songIds[i], path: finalPath, status: 'ok' });
+            task.songs[i].status = 'ok';
+            ok++;
+            logInfo(`[download] (${i + 1}/${songIds.length}) song=${songIds[i]} 已是本地歌曲，跳过下载${overrideTemplate ? '，已应用相对路径' : ''}`);
+            if (task.cancelled) break;
+            if (i < songIds.length - 1 && interval > 0) await wait(run, interval * 1000);
+            continue;
+          }
           task.results.push({ song_id: songIds[i], status: 'failed', error: msg });
           task.songs[i].status = 'failed';
           task.songs[i].error = msg;

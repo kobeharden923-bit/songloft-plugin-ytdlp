@@ -220,6 +220,28 @@ test('relativePath expands placeholders and uses downloaded extension', async ()
   assert.equal(organized[0][0].target_path, 'custom/歌单A/林俊杰/江南.m4a');
 });
 
+test('local songs already in library skip duplicate download and still apply relativePath', async () => {
+  const organized = [];
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' }, {
+    songs: {
+      getById: async id => ({ id, type: 'local', title: '江南', artist: '林俊杰', file_path: '/music/old/江南.webm' }),
+      organize: async items => {
+        organized.push(items);
+        return items.map(item => ({ id: item.id, status: 'ok', file_path: `/music/${item.target_path}` }));
+      },
+    },
+  });
+  await api.startBatchDownload([1], { relativePath: 'ytdlp/周深/江南' });
+  calls[0].reject(new Error('handleSongs: download: only remote songs can be downloaded, got type=local'));
+  await flush();
+  const task = api.getBatchTask();
+  assert.equal(task.done, true);
+  assert.equal(task.songs[0].status, 'ok');
+  assert.equal(task.results[0].path, '/music/ytdlp/周深/江南.webm');
+  assert.equal(organized.length, 1);
+  assert.equal(organized[0][0].target_path, 'ytdlp/周深/江南.webm');
+});
+
 test('relativePath rejects path traversal before starting a download', async () => {
   const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
   await assert.rejects(api.startBatchDownload([2], { relativePath: '../escape' }), /不允许包含/);
