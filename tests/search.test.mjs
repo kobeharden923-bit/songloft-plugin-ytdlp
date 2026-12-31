@@ -62,6 +62,19 @@ test('metadata request returns the best candidate with playback source data afte
   assert.equal(h.calls.length, 1);
 });
 
+test('title match survives when uploader is not the artist and query includes hint artist', async () => {
+  const candidate = { id: 'smile', title: '周深《小美满》', uploader: '音乐频道', duration: 180, ie_key: 'Youtube', url: 'https://video.test/smile' };
+  const h = fixture((_call, index) => index === 1 ? output(candidate) : failure('unexpected resolution'));
+  const result = await h.search(
+    { 'X-Songloft-Resolve-Url': 'false' },
+    { keyword: '小美满', hint: { title: '小美满', artist: '周深' } },
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.data.title, '周深《小美满》');
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].args.at(-1), /小美满 周深$/);
+});
+
 test('metadata mode falls back to resolving entries without usable flat metadata', async () => {
   const flat = { id: 'one', ie_key: 'BiliBili', url: first.url };
   const h = fixture((_call, index) => index === 1 ? output(flat) : output({ ...flat, title: '单车', url: 'https://audio.test/one' }));

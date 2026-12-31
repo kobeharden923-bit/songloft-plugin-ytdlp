@@ -82,16 +82,20 @@ export async function toponeHandler(req: HTTPRequest) {
 
   const platform = settings.search_platform || 'ytsearch';
   const count = Math.max(1, Math.min(50, settings.search_count || 5));
+  const hintArtist = String(hint?.artist || '').trim();
+  const searchQuery = hintArtist && !keyword.includes(hintArtist)
+    ? `${keyword} ${hintArtist}`
+    : keyword;
   const searchArgs = [
     '--dump-json',
     '--flat-playlist',
     ...commonArgs,
-    `${platform}${count}:${keyword}`,
+    `${platform}${count}:${searchQuery}`,
   ];
 
   const searchBudget = deadline - Date.now();
   if (searchBudget <= 0) return searchTimeout();
-  songloft.log.info(`[search/topone] yt-dlp 搜索: ${keyword}`);
+  songloft.log.info(`[search/topone] yt-dlp 搜索: ${searchQuery}`);
   let searchResult: Awaited<ReturnType<typeof execYtdlp>>;
   try {
     searchResult = await execYtdlp(searchArgs, searchBudget);
@@ -137,12 +141,14 @@ export async function toponeHandler(req: HTTPRequest) {
         if (hint.artist) {
           if (artist === hint.artist) score += 0.3;
           else if (artist.includes(hint.artist) || hint.artist.includes(artist)) score += 0.15;
+          else if (title.includes(hint.artist)) score += 0.15;
         }
       } else {
         score = 1;
       }
 
-      if (score < 0.4) continue;
+      // 标题命中已足以作为候选；上传者/频道名经常不是歌手名，不能因此丢掉全部结果。
+      if (score < 0.25) continue;
       candidates.push({ score, item: obj });
     } catch {
       continue;
@@ -150,6 +156,9 @@ export async function toponeHandler(req: HTTPRequest) {
   }
 
   candidates.sort((a, b) => b.score - a.score);
+  if (candidates.length === 0) {
+    songloft.log.warn(`[search/topone] 无匹配候选: query="${searchQuery}" results=${lines.length}`);
+  }
 
   if (!resolveUrl) {
     for (const { item } of candidates) {
