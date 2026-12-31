@@ -1,7 +1,7 @@
 /// <reference types="@songloft/plugin-sdk" />
 
 import { getSettings } from './settings';
-import { normalizeRelativePathTemplate, renderPlaylistPlaceholder } from './path_template';
+import { normalizeRelativePathTemplate, renderRelativePathTemplate, renderPlaylistPlaceholder, stripAudioExtension } from './path_template';
 import { logInfo, logError } from './logger';
 import type { BatchTask, BatchSongInfo } from './types';
 
@@ -169,7 +169,9 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
     batchTask = null;
     throw e;
   }
-  const template = overrideTemplate || settings.path_template;
+  // 指定相对路径时不直接交给宿主 path_template（宿主强制要求 {title}），
+  // 而是先按全局模板下载，再通过 songs.organize 精确移动到目标相对路径。
+  const template = settings.path_template;
   const embedMetadata = settings.embed_metadata;
   const interval = settings.download_interval;
   const transcodeFormat = settings.transcode_format;
@@ -205,6 +207,27 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
             break;
           }
           const { result, attempts } = outcome;
+          if (overrideTemplate) {
+            const extMatch = /\.([A-Za-z0-9]+)$/.exec(String(result?.path || ''));
+            const ext = extMatch ? `.${extMatch[1]}` : '';
+            let meta: any = { title: options?.songTitles?.get(songIds[i]) || '' };
+            if (/\{(title|artist|album|year|genre)\}/.test(overrideTemplate) && typeof songloft.songs.getById === 'function') {
+              try {
+                meta = (await songloft.songs.getById(songIds[i])) || meta;
+              } catch (e) {
+                logInfo(`[download] song=${songIds[i]} 读取元数据失败，使用标题展开相对路径: ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }
+            const rendered = renderRelativePathTemplate(overrideTemplate, meta, playlistName);
+            const targetRel = `${stripAudioExtension(rendered)}${ext}`;
+            const organized = await songloft.songs.organize([{ id: songIds[i], target_path: targetRel }]);
+            const orgResult = Array.isArray(organized) ? organized[0] : organized;
+            if (!orgResult || orgResult.status !== 'ok') {
+              throw new Error(`相对路径覆盖失败(${targetRel}): ${orgResult?.error || '未知错误'}`);
+            }
+            if (orgResult.file_path) result.path = orgResult.file_path;
+            logInfo(`[download] song=${songIds[i]} 已整理到相对路径: ${targetRel}`);
+          }
           task.results.push({ song_id: songIds[i], ...result });
           task.songs[i].status = 'ok';
           ok++;

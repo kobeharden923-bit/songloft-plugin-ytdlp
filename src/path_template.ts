@@ -1,11 +1,12 @@
 export const DEFAULT_PATH_TEMPLATE = 'ytdlp/{artist}/{title}';
 
 const ALLOWED_PLACEHOLDERS = new Set(['title', 'artist', 'album', 'year', 'genre', 'playlist']);
+const AUDIO_EXT_RE = /\.(mp3|m4a|aac|flac|wav|ogg|opus|webm|mp4|mkv|mov|m4v|3gp)$/i;
 
 /**
- * 规范化导入时填写的相对路径覆盖模板。
- * 支持与全局路径模板相同的占位符（额外支持插件预替换的 {playlist}）。
- * 如果只填了目录相对路径、未包含 {title}，自动补 /{title}，避免宿主因缺少占位符拒绝保存。
+ * 校验并规范化导入时填写的相对路径。
+ * 支持固定路径（如 ytdlp/周深/江南），也支持路径模板占位符
+ * {title}、{artist}、{album}、{year}、{genre}、{playlist}；不要求必须包含 {title}。
  */
 export function normalizeRelativePathTemplate(value: string): string {
   let template = String(value || '').trim().replace(/\\/g, '/');
@@ -23,9 +24,8 @@ export function normalizeRelativePathTemplate(value: string): string {
     }
   }
 
-  if (!template.includes('{title}')) {
-    template = `${template.replace(/\/+$/, '')}/{title}`;
-  }
+  template = template.replace(/\/+$/, '');
+  if (!template) throw new Error('相对路径不能为空');
   return template;
 }
 
@@ -34,4 +34,42 @@ export function renderPlaylistPlaceholder(template: string, playlistName?: strin
   const name = String(playlistName || '').trim();
   if (name) return template.replace(/\{playlist\}/g, name);
   return template.replace(/\{playlist\}\/?/g, '');
+}
+
+/** 去掉用户可能输入的音视频扩展名，最终扩展名以实际下载文件为准。 */
+export function stripAudioExtension(path: string): string {
+  return String(path || '').replace(AUDIO_EXT_RE, '');
+}
+
+export interface RelativePathSongMeta {
+  title?: string;
+  artist?: string;
+  album?: string;
+  year?: number | string;
+  genre?: string;
+}
+
+/** 将相对路径（固定路径或占位符模板）展开成可交给 songs.organize 的相对目标路径。 */
+export function renderRelativePathTemplate(
+  template: string,
+  song: RelativePathSongMeta,
+  playlistName?: string,
+): string {
+  let rendered = template;
+  const playlist = String(playlistName || '').trim();
+  if (playlist) rendered = rendered.replace(/\{playlist\}/g, playlist.replace(/\//g, '_'));
+  else rendered = rendered.replace(/\{playlist\}\/?/g, '');
+
+  const values: Record<string, string> = {
+    title: String(song.title || 'Unknown'),
+    artist: String(song.artist || 'Unknown Artist'),
+    album: String(song.album || 'Unknown Album'),
+    year: song.year ? String(song.year) : '',
+    genre: String(song.genre || ''),
+  };
+  rendered = rendered.replace(/\{(title|artist|album|year|genre)\}/g, (_, key) =>
+    String(values[key] || '').replace(/\//g, '_'));
+
+  const parts = rendered.split('/').map(part => part.trim()).filter(part => part && part !== '.' && part !== '..');
+  return parts.join('/') || 'Unknown';
 }

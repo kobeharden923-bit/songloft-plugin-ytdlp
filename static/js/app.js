@@ -336,7 +336,8 @@ function normalizeRelativeTemplate(raw) {
             throw new Error(`未知占位符 {${match[1]}}，支持: title, artist, album, year, genre, playlist`);
         }
     }
-    if (!template.includes('{title}')) template = `${template.replace(/\/+$/, '')}/{title}`;
+    template = template.replace(/\/+$/, '');
+    if (!template) throw new Error('相对路径不能为空');
     return template;
 }
 
@@ -365,7 +366,7 @@ function getTargetPlaylistName() {
 
 function renderPathPreview(template, item, playlistName) {
     let text = template;
-    if (playlistName) text = text.replace(/\{playlist\}/g, playlistName);
+    if (playlistName) text = text.replace(/\{playlist\}/g, playlistName.replace(/\//g, '_'));
     else text = text.replace(/\{playlist\}\/?/g, '');
     const values = {
         title: item.title || 'Unknown',
@@ -375,7 +376,8 @@ function renderPathPreview(template, item, playlistName) {
         genre: item.genre || '',
     };
     text = text.replace(/\{(title|artist|album|year|genre)\}/g, (_, key) => String(values[key] || '').replace(/\//g, '_'));
-    const parts = text.split('/').map(p => p.trim()).filter(Boolean);
+    text = text.replace(/\.(mp3|m4a|aac|flac|wav|ogg|opus|webm|mp4|mkv|mov|m4v|3gp)$/i, '');
+    const parts = text.split('/').map(p => p.trim()).filter(p => p && p !== '.' && p !== '..');
     return parts.join('/') || 'Unknown';
 }
 
@@ -385,20 +387,22 @@ function updatePathTemplatePreview() {
     if (!effectiveEl || !previewEl) return;
     const info = getEffectivePathTemplateInfo();
     if (info.error) {
-        effectiveEl.textContent = `路径模板无效：${info.error}`;
+        effectiveEl.textContent = `相对路径无效：${info.error}`;
         effectiveEl.classList.add('error-text');
         previewEl.textContent = '';
         return;
     }
     effectiveEl.classList.remove('error-text');
-    effectiveEl.textContent = `生效路径模板：${info.template}（来源：${info.source}；全局：${globalPathTemplate || 'ytdlp/{artist}/{title}'}）`;
+    effectiveEl.textContent = info.source === '本次覆盖'
+        ? `生效路径：${info.template}`
+        : `全局路径模板：${info.template}`;
     const selected = getSelectedItems();
     const first = selected[0];
     if (first) {
         const preview = renderPathPreview(info.template, first, getTargetPlaylistName());
-        previewEl.textContent = `匹配到的路径预览：${preview}.<自动扩展名>${selected.length > 1 ? `（共 ${selected.length} 首，此处展示第一首）` : ''}`;
+        previewEl.textContent = `路径预览：${preview}.<自动扩展名>${selected.length > 1 ? `（共 ${selected.length} 首，此处展示第一首）` : ''}`;
     } else {
-        previewEl.textContent = '匹配到的路径预览：选择歌曲后显示';
+        previewEl.textContent = '路径预览：选择歌曲后显示';
     }
 }
 

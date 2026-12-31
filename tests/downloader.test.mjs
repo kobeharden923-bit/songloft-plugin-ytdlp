@@ -24,7 +24,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function harness(settings = {}, { entry = code, storageGet } = {}) {
+function harness(settings = {}, { entry = code, storageGet, songs = {} } = {}) {
   const calls = [], timers = new Map();
   let timerId = 0;
   const context = createContext({
@@ -32,7 +32,12 @@ function harness(settings = {}, { entry = code, storageGet } = {}) {
     clearTimeout(id) { timers.delete(id); },
     songloft: {
       storage: { get: storageGet || (async () => ({ download_interval: 0, pause_on_error: false, ...settings })) },
-      songs: { download(id, opts) { const pending = deferred(); calls.push({ id, opts, ...pending }); return pending.promise; } },
+      songs: {
+        download(id, opts) { const pending = deferred(); calls.push({ id, opts, ...pending }); return pending.promise; },
+        getById: async () => null,
+        organize: async () => [],
+        ...songs,
+      },
       fs: { appendFile: async () => {} },
       log: { info() {}, error() {} },
     },
@@ -172,21 +177,53 @@ test('normal retries still succeed and retain download options', async () => {
 });
 
 
-test('relativePath overrides global template and auto-appends title when missing', async () => {
-  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
-  await api.startBatchDownload([1], { relativePath: 'my/周深' });
-  calls[0].resolve({ status: 'ok' });
+test('relativePath literal moves downloaded file to exact path via organize', async () => {
+  const organized = [];
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' }, {
+    songs: {
+      organize: async items => {
+        organized.push(items);
+        return items.map(item => ({ id: item.id, status: 'ok', file_path: `/music/${item.target_path}` }));
+      },
+    },
+  });
+  await api.startBatchDownload([1], { relativePath: 'ytdlp/周深/江南' });
+  calls[0].resolve({ path: '/music/global/江南.webm', status: 'ok' });
   await flush();
-  assert.equal(calls[0].opts.path_template, 'my/周深/{title}');
+  assert.equal(calls[0].opts.path_template, 'global/{artist}/{title}');
+  assert.equal(organized[0].length, 1);
+  assert.equal(organized[0][0].id, 1);
+  assert.equal(organized[0][0].target_path, 'ytdlp/周深/江南.webm');
+  assert.equal(api.getBatchTask().results[0].path, '/music/ytdlp/周深/江南.webm');
+  assert.equal(api.getBatchTask().songs[0].status, 'ok');
 });
 
-test('relativePath supports playlist placeholder and rejects path traversal', async () => {
-  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
-  await api.startBatchDownload([1], { playlistName: '歌单A', relativePath: 'custom/{playlist}/{artist}/{title}' });
-  calls[0].resolve({ status: 'ok' });
+test('relativePath expands placeholders and uses downloaded extension', async () => {
+  const organized = [];
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' }, {
+    songs: {
+      getById: async () => ({ title: '江南', artist: '林俊杰', album: '第二天堂' }),
+      organize: async items => {
+        organized.push(items);
+        return items.map(item => ({ id: item.id, status: 'ok', file_path: `/music/${item.target_path}` }));
+      },
+    },
+  });
+  await api.startBatchDownload([1], {
+    playlistName: '歌单A',
+    relativePath: 'custom/{playlist}/{artist}/{title}.mp3',
+  });
+  calls[0].resolve({ path: '/music/global/江南.m4a', status: 'ok' });
   await flush();
-  assert.equal(calls[0].opts.path_template, 'custom/歌单A/{artist}/{title}');
+  assert.equal(organized[0].length, 1);
+  assert.equal(organized[0][0].id, 1);
+  assert.equal(organized[0][0].target_path, 'custom/歌单A/林俊杰/江南.m4a');
+});
+
+test('relativePath rejects path traversal before starting a download', async () => {
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
   await assert.rejects(api.startBatchDownload([2], { relativePath: '../escape' }), /不允许包含/);
+  assert.equal(calls.length, 0);
 });
 
 test('cancel during initialization never starts a host download', async () => {

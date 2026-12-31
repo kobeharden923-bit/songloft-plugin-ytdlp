@@ -134,8 +134,8 @@
                 <div class="info-row">
                     <span class="info-label">相对路径</span>
                     <span class="info-value info-value--form">
-                        <input type="text" id="input-relative-path" class="text-field" placeholder="留空使用全局路径模板，例如 ytdlp/周深/{title}">
-                        <span class="info-hint">仅「导入并下载」生效：填写后直接覆盖本次导入的路径模板。需包含 {title}（未写会自动补在末尾）、{artist}、{album}、{year}、{genre}、{playlist}。</span>
+                        <input type="text" id="input-relative-path" class="text-field" placeholder="留空使用全局路径模板，例如 ytdlp/周深/江南">
+                        <span class="info-hint">仅导入并下载生效；填入值即路径，可用 {title}/{artist}/{album}/{year}/{genre}/{playlist}，扩展名自动追加。</span>
                         <span class="info-hint" id="path-template-effective"></span>
                         <span class="info-hint" id="path-template-preview"></span>
                     </span>
