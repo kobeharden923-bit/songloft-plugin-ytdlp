@@ -44,6 +44,8 @@ let selectedIndices = new Set();
 let resultPage = 0;
 let resultPageSize = 30;
 
+let globalPathTemplate = 'ytdlp/{artist}/{title}';
+
 let downloadPollTimer = null;
 let downloadPollGeneration = 0;
 let lastProgress = null;
@@ -198,6 +200,7 @@ function renderExtractResult(resp) {
     if (resp.playlist_title) {
         document.getElementById('input-playlist-name').value = resp.playlist_title;
     }
+    updatePathTemplatePreview();
 }
 
 function resultPageCount() {
@@ -311,11 +314,96 @@ document.getElementById('result-page-size').addEventListener('change', (e) => {
 
 function updateSelectedCount() {
     document.getElementById('selected-count').textContent = `已选 ${selectedIndices.size} 首`;
+    updatePathTemplatePreview();
 }
 
 function getSelectedItems() {
     return Array.from(selectedIndices).sort((a, b) => a - b).map(i => extractedItems[i]);
 }
+
+// --- 相对路径覆盖 / 路径模板预览 ---
+
+function normalizeRelativeTemplate(raw) {
+    let template = String(raw || '').trim().replace(/\\/g, '/');
+    if (!template) return '';
+    if (template.startsWith('/')) throw new Error('相对路径不能以 / 开头');
+    if (template.includes('..')) throw new Error("相对路径不允许包含 '..'");
+    if (template.includes('//')) throw new Error("相对路径不允许包含连续 '/'");
+    const withoutPlaceholders = template.replace(/\{[^{}]*\}/g, '');
+    if (/[{}]/.test(withoutPlaceholders)) throw new Error('相对路径中的占位符花括号不匹配');
+    for (const match of template.matchAll(/\{([^{}]*)\}/g)) {
+        if (!['title', 'artist', 'album', 'year', 'genre', 'playlist'].includes(match[1])) {
+            throw new Error(`未知占位符 {${match[1]}}，支持: title, artist, album, year, genre, playlist`);
+        }
+    }
+    if (!template.includes('{title}')) template = `${template.replace(/\/+$/, '')}/{title}`;
+    return template;
+}
+
+function getEffectivePathTemplateInfo() {
+    const input = document.getElementById('input-relative-path');
+    const raw = input ? input.value.trim() : '';
+    if (raw) {
+        try {
+            return { template: normalizeRelativeTemplate(raw), source: '本次覆盖' };
+        } catch (e) {
+            return { template: raw, source: '本次覆盖', error: e.message };
+        }
+    }
+    return { template: globalPathTemplate || 'ytdlp/{artist}/{title}', source: '全局设置' };
+}
+
+function getTargetPlaylistName() {
+    const sel = document.getElementById('select-playlist');
+    if (sel && sel.value) {
+        const found = cachedPlaylists.find(p => String(p.id) === sel.value);
+        if (found) return found.name;
+    }
+    const input = document.getElementById('input-playlist-name');
+    return input ? input.value.trim() : '';
+}
+
+function renderPathPreview(template, item, playlistName) {
+    let text = template;
+    if (playlistName) text = text.replace(/\{playlist\}/g, playlistName);
+    else text = text.replace(/\{playlist\}\/?/g, '');
+    const values = {
+        title: item.title || 'Unknown',
+        artist: item.artist || 'Unknown Artist',
+        album: item.album || 'Unknown Album',
+        year: item.year ? String(item.year) : '',
+        genre: item.genre || '',
+    };
+    text = text.replace(/\{(title|artist|album|year|genre)\}/g, (_, key) => String(values[key] || '').replace(/\//g, '_'));
+    const parts = text.split('/').map(p => p.trim()).filter(Boolean);
+    return parts.join('/') || 'Unknown';
+}
+
+function updatePathTemplatePreview() {
+    const effectiveEl = document.getElementById('path-template-effective');
+    const previewEl = document.getElementById('path-template-preview');
+    if (!effectiveEl || !previewEl) return;
+    const info = getEffectivePathTemplateInfo();
+    if (info.error) {
+        effectiveEl.textContent = `路径模板无效：${info.error}`;
+        effectiveEl.classList.add('error-text');
+        previewEl.textContent = '';
+        return;
+    }
+    effectiveEl.classList.remove('error-text');
+    effectiveEl.textContent = `生效路径模板：${info.template}（来源：${info.source}；全局：${globalPathTemplate || 'ytdlp/{artist}/{title}'}）`;
+    const selected = getSelectedItems();
+    const first = selected[0];
+    if (first) {
+        const preview = renderPathPreview(info.template, first, getTargetPlaylistName());
+        previewEl.textContent = `匹配到的路径预览：${preview}.<自动扩展名>${selected.length > 1 ? `（共 ${selected.length} 首，此处展示第一首）` : ''}`;
+    } else {
+        previewEl.textContent = '匹配到的路径预览：选择歌曲后显示';
+    }
+}
+
+document.getElementById('input-relative-path').addEventListener('input', updatePathTemplatePreview);
+document.getElementById('input-playlist-name').addEventListener('input', updatePathTemplatePreview);
 
 // Import button
 document.getElementById('btn-import').addEventListener('click', async () => {
@@ -325,15 +413,30 @@ document.getElementById('btn-import').addEventListener('click', async () => {
     const mode = document.querySelector('input[name="import-mode"]:checked').value;
     const playlistName = document.getElementById('input-playlist-name').value.trim();
     const selectedPlaylistId = document.getElementById('select-playlist').value;
+    const selectedPlaylist = selectedPlaylistId
+        ? cachedPlaylists.find(p => String(p.id) === selectedPlaylistId)
+        : null;
+    const targetPlaylistName = selectedPlaylist ? selectedPlaylist.name : playlistName;
+    const relativePath = document.getElementById('input-relative-path').value.trim();
+    if (mode === 'import-download' && relativePath) {
+        try {
+            normalizeRelativeTemplate(relativePath);
+        } catch (e) {
+            showSnackbar(e.message);
+            return;
+        }
+    }
     const btn = document.getElementById('btn-import');
     btn.disabled = true;
 
     const endpoint = mode === 'import-download' ? '/api/import-download' : '/api/import';
     const body = {
         items,
-        playlist_name: selectedPlaylistId ? undefined : (playlistName || undefined),
+        // 即使选择了已有歌单也传歌单名，供下载队列展开 {playlist} 路径变量
+        playlist_name: targetPlaylistName || undefined,
         playlist_id: selectedPlaylistId ? parseInt(selectedPlaylistId, 10) : undefined,
     };
+    if (mode === 'import-download' && relativePath) body.relative_path = relativePath;
 
     document.getElementById('import-progress').classList.remove('hidden');
     document.getElementById('import-status').textContent = '导入中...';
@@ -343,7 +446,8 @@ document.getElementById('btn-import').addEventListener('click', async () => {
         if (resp.error) throw new Error(resp.error);
 
         const playlistMsg = selectedPlaylistId ? '，已合并到歌单' : (resp.playlist_id ? '，已创建歌单' : '');
-        const msg = `成功导入 ${resp.count} 首歌曲${playlistMsg}`;
+        const templateMsg = resp.path_template ? `，路径模板：${resp.path_template}` : '';
+        const msg = `成功导入 ${resp.count} 首歌曲${playlistMsg}${templateMsg}`;
         document.getElementById('import-status').textContent = msg;
         showSnackbar(msg);
 
@@ -654,7 +758,9 @@ async function loadStatus() {
         setSearchPlatformUI(settings.search_platform || 'ytsearch');
         document.getElementById('setting-quality').value = settings.audio_quality || 'bestaudio';
         document.getElementById('setting-cookies-browser').value = settings.cookies_browser || '';
-        document.getElementById('setting-path-template').value = settings.path_template || 'ytdlp/{artist}/{title}';
+        globalPathTemplate = settings.path_template || 'ytdlp/{artist}/{title}';
+        document.getElementById('setting-path-template').value = globalPathTemplate;
+        updatePathTemplatePreview();
         document.getElementById('setting-embed-metadata').checked = settings.embed_metadata !== false;
         document.getElementById('setting-transcode-format').value = settings.transcode_format || '';
         document.getElementById('setting-transcode-bitrate').value = String(settings.transcode_bitrate != null ? settings.transcode_bitrate : 0);
@@ -757,6 +863,10 @@ document.querySelectorAll('#tab-settings input[type="checkbox"]').forEach(el => 
 document.querySelectorAll('#tab-settings input[type="text"], #tab-settings input[type="number"]').forEach(el => {
     if (el.id === 'search-test-input') return;
     el.addEventListener('input', () => autoSave(false));
+});
+document.getElementById('setting-path-template').addEventListener('input', (e) => {
+    globalPathTemplate = e.target.value.trim() || 'ytdlp/{artist}/{title}';
+    updatePathTemplatePreview();
 });
 // 转码格式变化时联动禁用/启用码率下拉
 document.getElementById('setting-transcode-format').addEventListener('change', syncBitrateEnabled);
@@ -1035,6 +1145,7 @@ document.getElementById('select-playlist').addEventListener('change', () => {
     const sel = document.getElementById('select-playlist');
     const newRow = document.getElementById('new-playlist-row');
     newRow.classList.toggle('hidden', sel.value !== '');
+    updatePathTemplatePreview();
 });
 
 // --- Init ---

@@ -31,6 +31,8 @@ export interface ImportRequest {
 
 export interface ImportDownloadRequest extends ImportRequest {
   // inherits all from ImportRequest, triggers download after import
+  /** 本次导入覆盖全局路径模板的相对路径（支持 {title}/{artist}/{album}/{year}/{genre}/{playlist}） */
+  relative_path?: string;
 }
 
 export interface BatchResult {

@@ -131,6 +131,15 @@
                 <div id="new-playlist-row" class="input-group">
                     <input type="text" id="input-playlist-name" class="text-field" placeholder="歌单名称（可选，留空则不加入歌单）">
                 </div>
+                <div class="info-row">
+                    <span class="info-label">相对路径</span>
+                    <span class="info-value info-value--form">
+                        <input type="text" id="input-relative-path" class="text-field" placeholder="留空使用全局路径模板，例如 ytdlp/周深/{title}">
+                        <span class="info-hint">仅「导入并下载」生效：填写后直接覆盖本次导入的路径模板。需包含 {title}（未写会自动补在末尾）、{artist}、{album}、{year}、{genre}、{playlist}。</span>
+                        <span class="info-hint" id="path-template-effective"></span>
+                        <span class="info-hint" id="path-template-preview"></span>
+                    </span>
+                </div>
                 <div class="radio-group">
                     <label class="radio-label">
                         <input type="radio" name="import-mode" value="import" checked>

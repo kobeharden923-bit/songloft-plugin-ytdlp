@@ -172,6 +172,23 @@ test('normal retries still succeed and retain download options', async () => {
 });
 
 
+test('relativePath overrides global template and auto-appends title when missing', async () => {
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
+  await api.startBatchDownload([1], { relativePath: 'my/周深' });
+  calls[0].resolve({ status: 'ok' });
+  await flush();
+  assert.equal(calls[0].opts.path_template, 'my/周深/{title}');
+});
+
+test('relativePath supports playlist placeholder and rejects path traversal', async () => {
+  const { api, calls } = harness({ path_template: 'global/{artist}/{title}' });
+  await api.startBatchDownload([1], { playlistName: '歌单A', relativePath: 'custom/{playlist}/{artist}/{title}' });
+  calls[0].resolve({ status: 'ok' });
+  await flush();
+  assert.equal(calls[0].opts.path_template, 'custom/歌单A/{artist}/{title}');
+  await assert.rejects(api.startBatchDownload([2], { relativePath: '../escape' }), /不允许包含/);
+});
+
 test('cancel during initialization never starts a host download', async () => {
   const storage = deferred();
   const { api, calls } = harness({}, { storageGet: () => storage.promise });

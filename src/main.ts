@@ -7,6 +7,7 @@ import { importSongs } from './importer';
 import { startBatchDownload, getBatchTask, clearBatchTask, pauseBatch, resumeBatch, cancelBatch, isBatchRunning, BatchBusyError } from './downloader';
 import { musicUrlHandler } from './music-url';
 import { getSettings, saveSettings } from './settings';
+import { normalizeRelativePathTemplate } from './path_template';
 import { toponeHandler } from './search';
 import { getLogs, clearLogs, restoreLogs, logError } from './logger';
 import type { ExtractedItem } from './types';
@@ -113,25 +114,41 @@ router.post('/api/import', async (req) => {
 
 router.post('/api/import-download', async (req) => {
   if (isBatchRunning()) return jsonResponse({ error: new BatchBusyError().message }, 409);
-  const { items, playlist_name, playlist_id } = JSON.parse(String(req.body)) as {
+  const { items, playlist_name, playlist_id, relative_path } = JSON.parse(String(req.body)) as {
     items: ExtractedItem[];
     playlist_name?: string;
     playlist_id?: number;
+    relative_path?: string;
   };
 
   if (!items || items.length === 0) {
     return jsonResponse({ error: 'items is required' }, 400);
   }
 
+  let overrideTemplate = '';
+  if (typeof relative_path === 'string' && relative_path.trim()) {
+    try {
+      overrideTemplate = normalizeRelativePathTemplate(relative_path);
+    } catch (e: any) {
+      return jsonResponse({ error: e.message || String(e) }, 400);
+    }
+  }
+
   try {
     const result = await importSongs(items, playlist_name, playlist_id);
     const songIds = result.songs.map(s => s.id);
     const songTitles = new Map(result.songs.map(s => [s.id, s.title]));
-    await startBatchDownload(songIds, { playlistName: playlist_name, songTitles });
+    await startBatchDownload(songIds, {
+      playlistName: playlist_name,
+      songTitles,
+      relativePath: overrideTemplate || undefined,
+    });
+    const settings = await getSettings();
     return jsonResponse({
       count: result.songs.length,
       playlist_id: result.playlist_id,
       download_started: true,
+      path_template: overrideTemplate || settings.path_template || 'ytdlp/{artist}/{title}',
     });
   } catch (e: any) {
     logError(`[import-download] 导入下载失败: ${e?.message || String(e)}`);

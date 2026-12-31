@@ -1,6 +1,7 @@
 /// <reference types="@songloft/plugin-sdk" />
 
 import { getSettings } from './settings';
+import { normalizeRelativePathTemplate, renderPlaylistPlaceholder } from './path_template';
 import { logInfo, logError } from './logger';
 import type { BatchTask, BatchSongInfo } from './types';
 
@@ -137,6 +138,8 @@ async function downloadWithRetry(
 export interface StartBatchOptions {
   songTitles?: Map<number, string>;
   playlistName?: string;
+  /** 本次批量下载覆盖全局路径模板的相对路径 */
+  relativePath?: string;
 }
 
 export async function startBatchDownload(songIds: number[], options?: StartBatchOptions): Promise<void> {
@@ -155,14 +158,18 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
   activeRun = run;
   batchTask = task;
   let settings;
+  let overrideTemplate = '';
   try {
     settings = await getSettings();
+    if (options?.relativePath && options.relativePath.trim()) {
+      overrideTemplate = normalizeRelativePathTemplate(options.relativePath);
+    }
   } catch (e) {
     activeRun = null;
     batchTask = null;
     throw e;
   }
-  const template = settings.path_template;
+  const template = overrideTemplate || settings.path_template;
   const embedMetadata = settings.embed_metadata;
   const interval = settings.download_interval;
   const transcodeFormat = settings.transcode_format;
@@ -183,9 +190,7 @@ export async function startBatchDownload(songIds: number[], options?: StartBatch
         task.songs[i].status = 'downloading';
 
         // 预替换 {playlist} 变量（宿主不感知歌单上下文）
-        const resolvedTemplate = playlistName
-          ? template.replace(/\{playlist\}/g, playlistName)
-          : template.replace(/\{playlist\}\/?/g, '');
+        const resolvedTemplate = renderPlaylistPlaceholder(template, playlistName);
 
         try {
           const outcome = await downloadWithRetry(run, songIds[i], {
