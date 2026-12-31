@@ -5,6 +5,7 @@ import { execYtdlp } from './binary';
 import { buildCommonArgs, getSettings } from './settings';
 import { parseYtdlpError, pickThumbnail } from './extractor';
 import type { YtdlpSourceData } from './types';
+import { MIN_SCORE, scoreCandidate, type SearchHint } from './match';
 
 const DEFAULT_HOST_TIMEOUT_MS = 30000;
 const MAX_HOST_TIMEOUT_MS = 60000;
@@ -66,7 +67,7 @@ function searchHit(item: any, metadata: any, sourceUrl: string, audioUrl?: strin
 export async function toponeHandler(req: HTTPRequest) {
   const body = parseBody(req);
   const keyword = String(body.keyword || '').trim();
-  const hint: { title?: string; artist?: string; duration?: number } | undefined = body.hint;
+  const hint: SearchHint | undefined = body.hint;
 
   if (!keyword) return jsonResp({ code: 400, msg: '缺少 keyword', data: null }, 400);
 
@@ -132,23 +133,16 @@ export async function toponeHandler(req: HTTPRequest) {
         continue;
       }
 
-      let score = 0;
+      let score = 1;
       if (hint) {
-        if (hint.title) {
-          if (title === hint.title) score += 0.5;
-          else if (title.includes(hint.title) || hint.title.includes(title)) score += 0.3;
-        }
-        if (hint.artist) {
-          if (artist === hint.artist) score += 0.3;
-          else if (artist.includes(hint.artist) || hint.artist.includes(artist)) score += 0.15;
-          else if (title.includes(hint.artist)) score += 0.15;
-        }
-      } else {
-        score = 1;
+        const scored = scoreCandidate(title, artist, hint);
+        score = scored.score;
+        const kept = score >= MIN_SCORE;
+        songloft.log.info(`[search/topone] 候选评分 ${kept ? '保留' : '丢弃'} score=${score} ` +
+          `title="${title}" artist="${artist}" reasons=${scored.reasons.join(',') || 'none'}`);
+        if (!kept) continue;
       }
 
-      // 标题命中已足以作为候选；上传者/频道名经常不是歌手名，不能因此丢掉全部结果。
-      if (score < 0.25) continue;
       candidates.push({ score, item: obj });
     } catch {
       continue;
@@ -157,7 +151,13 @@ export async function toponeHandler(req: HTTPRequest) {
 
   candidates.sort((a, b) => b.score - a.score);
   if (candidates.length === 0) {
-    songloft.log.warn(`[search/topone] 无匹配候选: query="${searchQuery}" results=${lines.length}`);
+    if (hint && lines.length > 0) {
+      // warn 级：宿主日志级别常设为 warn，404 时需要能看出是被评分过滤掉的。
+      songloft.log.warn(`[search/topone] ${lines.length} 个搜索结果均低于匹配阈值 ${MIN_SCORE}，` +
+        `hint=${JSON.stringify(hint)} query="${searchQuery}"`);
+    } else {
+      songloft.log.warn(`[search/topone] 无匹配候选: query="${searchQuery}" results=${lines.length}`);
+    }
   }
 
   if (!resolveUrl) {
