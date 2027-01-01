@@ -379,6 +379,25 @@
     text-overflow: ellipsis;
 }
 
+.song-title-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.song-title-link:hover {
+    color: var(--md-primary);
+    text-decoration: underline;
+}
+
+.song-link-icon {
+    font-size: 14px;
+    vertical-align: -2px;
+    margin-left: 2px;
+    opacity: .6;
+}
+
+.song-title-link:hover .song-link-icon { opacity: 1; }
+
 .song-meta {
     font-size: 12px;
     color: var(--md-on-surface-variant);

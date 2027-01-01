@@ -94,6 +94,15 @@ function escapeHtml(str) {
     return d.innerHTML;
 }
 
+function safeExternalUrl(raw) {
+    if (!raw) return '';
+    try {
+        const url = new URL(raw);
+        if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+    } catch (_) { /* ignore invalid URL */ }
+    return '';
+}
+
 // ==================== Tab 1: Import ====================
 
 // --- Mode toggle ---
@@ -221,13 +230,17 @@ function renderResultPage() {
 
     pageItems.forEach((item, offset) => {
         const i = start + offset;
+        const sourceUrl = safeExternalUrl(item.url);
+        const titleHtml = sourceUrl
+            ? `<a class="song-title-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" title="打开来源页面">${escapeHtml(item.title)}<span class="material-symbols-outlined song-link-icon" aria-hidden="true">open_in_new</span></a>`
+            : escapeHtml(item.title);
         const div = document.createElement('div');
         div.className = 'song-item';
         div.innerHTML = `
             <input type="checkbox" class="song-check" data-index="${i}" ${selectedIndices.has(i) ? 'checked' : ''}>
             ${item.thumbnail ? `<img class="song-thumb" src="${proxyThumbnail(item.thumbnail)}" alt="">` : '<div class="song-thumb"></div>'}
             <div class="song-info">
-                <div class="song-title">${escapeHtml(item.title)}</div>
+                <div class="song-title">${titleHtml}</div>
                 <div class="song-meta">${escapeHtml(item.artist)}</div>
             </div>
             <span class="song-duration">${formatDuration(item.duration)}</span>
